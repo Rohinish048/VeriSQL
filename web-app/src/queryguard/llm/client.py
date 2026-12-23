@@ -1,8 +1,7 @@
-"""Thin wrapper over Gemini's OpenAI-compatible API (with Anthropic-compatible interface).
+"""Thin wrapper over Groq (primary) + Gemini (fallback) OpenAI-compatible APIs.
 
 Keeps the exact same CallGuard, cost accounting, JSONL logging, and CallResult
-contract expected by pipeline.py, generate.py, and the FastAPI app — while
-running on Gemini (`GEMINI_API_KEY`) with zero extra dependencies.
+contract expected by pipeline.py, generate.py, and the FastAPI app.
 """
 
 from __future__ import annotations
@@ -25,13 +24,17 @@ from queryguard.config import load_env, log_target
 
 logger = logging.getLogger(__name__)
 
-DEFAULT_MODEL = "gemini-3.8-flash"
+DEFAULT_MODEL = "openai/gpt-oss-20b"
+DEFAULT_GEMINI_MODEL = "gemini-3.5-flash-lite"
 DEFAULT_MAX_REQUESTS = 50
 MAX_CALLS_PER_QUESTION = 4
 CACHE_WRITE_MULTIPLIER = 1.25
 CACHE_READ_MULTIPLIER = 0.10
 
+GROQ_CHAT_URL = "https://api.groq.com/openai/v1/chat/completions"
 GEMINI_CHAT_URL = "https://generativelanguage.googleapis.com/v1beta/openai/chat/completions"
+
+_RETRYABLE_STATUSES = (429, 500, 502, 503, 504)
 
 
 @dataclass(frozen=True)
@@ -43,6 +46,8 @@ class ModelPricing:
 
 
 PRICING: dict[str, ModelPricing] = {
+    "openai/gpt-oss-20b": ModelPricing(input_usd_per_mtok=0.0, output_usd_per_mtok=0.0),
+    "openai/gpt-oss-120b": ModelPricing(input_usd_per_mtok=0.0, output_usd_per_mtok=0.0),
     "gemini-3.8-flash": ModelPricing(input_usd_per_mtok=0.0, output_usd_per_mtok=0.0),
     "gemini-3.5-flash-lite": ModelPricing(input_usd_per_mtok=0.0, output_usd_per_mtok=0.0),
     "gemini-helium": ModelPricing(input_usd_per_mtok=0.0, output_usd_per_mtok=0.0),
@@ -53,12 +58,14 @@ PRICING: dict[str, ModelPricing] = {
 
 def sdk_error_types() -> tuple[type[BaseException], ...]:
     """Return error types that callers may classify as API errors."""
-    return (urllib.error.URLError, urllib.error.HTTPError)
+    return (urllib.error.URLError, urllib.error.HTTPError, TimeoutError)
 
 
 def is_auth_failure(exc: BaseException | None) -> bool:
-    """True when the provider rejected the API key (401/403)."""
-    if isinstance(exc, urllib.error.HTTPError) and exc.code in (401, 403):
+    """True when the provider rejected the key or is temporarily unavailable/rate-limited."""
+    if isinstance(exc, urllib.error.HTTPError) and exc.code in (401, 403, 429, 500, 502, 503, 504):
+        return True
+    if isinstance(exc, (urllib.error.URLError, TimeoutError)):
         return True
     sdk = sys.modules.get("anthropic")
     return sdk is not None and isinstance(exc, (sdk.AuthenticationError, sdk.PermissionDeniedError))
@@ -211,15 +218,17 @@ class CallResult:
 
 
 class LLMClient:
-    """Drop-in replacement backed by Gemini's OpenAI-compatible Chat Completions API."""
+    """Drop-in replacement backed by Groq (primary) and Gemini (fallback)."""
 
     def __init__(self, sdk_client: Any = None, model: str = DEFAULT_MODEL, guard: CallGuard | None = None) -> None:
         load_env()
-        env_model = os.getenv("GEMINI_MODEL", "").strip()
-        self.model = env_model or (DEFAULT_MODEL if model.startswith("claude-") else model)
         self.guard = guard or PROCESS_GUARD
         self._client = sdk_client
-        self._api_key = os.getenv("GEMINI_API_KEY", "").strip()
+        self._groq_key = os.getenv("GROQ_API_KEY", "").strip()
+        self._groq_model = os.getenv("GROQ_MODEL", "").strip() or DEFAULT_MODEL
+        self._gemini_key = os.getenv("GEMINI_API_KEY", "").strip()
+        self._gemini_model = os.getenv("GEMINI_MODEL", "").strip() or DEFAULT_GEMINI_MODEL
+        self.model = self._groq_model if self._groq_key else self._gemini_model
 
     def complete(
         self,
@@ -255,8 +264,14 @@ class LLMClient:
                 latency_ms=latency_ms,
             )
 
-        if not self._api_key:
-            raise RuntimeError("GEMINI_API_KEY is not set.")
+        providers: list[tuple[str, str, str, str, int]] = []
+        if self._groq_key:
+            providers.append(("groq", GROQ_CHAT_URL, self._groq_key, self._groq_model, 12))
+        if self._gemini_key:
+            providers.append(("gemini", GEMINI_CHAT_URL, self._gemini_key, self._gemini_model, 15))
+
+        if not providers:
+            raise RuntimeError("Neither GROQ_API_KEY nor GEMINI_API_KEY is set.")
 
         schema_json = ""
         if hasattr(output_format, "model_json_schema"):
@@ -269,8 +284,7 @@ class LLMClient:
                 + schema_json
             )
 
-        payload = {
-            "model": self.model,
+        base_payload: dict[str, Any] = {
             "temperature": 0,
             "max_tokens": min(max_tokens, 8192),
             "response_format": {"type": "json_object"},
@@ -280,35 +294,52 @@ class LLMClient:
             ],
         }
 
-        req = urllib.request.Request(
-            GEMINI_CHAT_URL,
-            data=json.dumps(payload).encode("utf-8"),
-            headers={
-                "Authorization": f"Bearer {self._api_key}",
-                "Content-Type": "application/json",
-                "User-Agent": "VeriSQL/1.0",
-            },
-            method="POST",
-        )
-
         started = time.perf_counter()
-        try:
-            with urllib.request.urlopen(req, timeout=45) as resp:
-                raw = json.loads(resp.read().decode("utf-8"))
-        except Exception as exc:
+        last_exc: BaseException | None = None
+        used_model = self.model
+        raw: dict[str, Any] | None = None
+
+        for name, url, api_key, model_name, timeout_s in providers:
+            payload = dict(base_payload, model=model_name)
+            req = urllib.request.Request(
+                url,
+                data=json.dumps(payload).encode("utf-8"),
+                headers={
+                    "Authorization": f"Bearer {api_key}",
+                    "Content-Type": "application/json",
+                    "User-Agent": "VeriSQL/1.0",
+                },
+                method="POST",
+            )
+            try:
+                with urllib.request.urlopen(req, timeout=timeout_s) as resp:
+                    raw = json.loads(resp.read().decode("utf-8"))
+                used_model = model_name
+                break
+            except (urllib.error.HTTPError, urllib.error.URLError, TimeoutError) as exc:
+                last_exc = exc
+                logger.warning("LLM provider %s (%s) failed with %s; trying next fallback", name, model_name, exc)
+                if isinstance(exc, urllib.error.HTTPError) and exc.code not in _RETRYABLE_STATUSES:
+                    # Still fall back on auth errors if another provider is configured
+                    if exc.code not in (401, 403):
+                        raise
+                continue
+
+        if raw is None:
             self.guard.after_call(
                 {
                     "timestamp": datetime.now(timezone.utc).isoformat(),
-                    "model": self.model,
+                    "model": used_model,
                     "usage_unknown": True,
-                    "error": type(exc).__name__,
+                    "error": type(last_exc).__name__ if last_exc else "UnknownError",
                     "estimated_cost_usd": 0.0,
                     "latency_ms": int((time.perf_counter() - started) * 1000),
                     "prompt_sha256": prompt_hash(system_blocks, user_message),
                 },
                 log,
             )
-            raise
+            raise last_exc if last_exc is not None else RuntimeError("All LLM providers failed.")
+
         latency_ms = int((time.perf_counter() - started) * 1000)
 
         content = raw["choices"][0]["message"]["content"]
@@ -324,12 +355,12 @@ class LLMClient:
             cache_creation_input_tokens=0,
             cache_read_input_tokens=0,
         )
-        cost = estimate_cost_usd(self.model, usage)
+        cost = estimate_cost_usd(used_model, usage)
 
         self.guard.after_call(
             {
                 "timestamp": datetime.now(timezone.utc).isoformat(),
-                "model": self.model,
+                "model": used_model,
                 "input_tokens": usage.input_tokens,
                 "output_tokens": usage.output_tokens,
                 "cache_creation_input_tokens": 0,
