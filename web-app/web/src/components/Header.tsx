@@ -3,7 +3,7 @@ import { useQuery } from "@tanstack/react-query";
 import { api } from "../api/client";
 import { formatUsd } from "../lib/format";
 import { modeCopy } from "../lib/mode";
-import { Database, Moon, Shield, Sun } from "./icons";
+import { Database, Moon, Sun } from "./icons";
 import { Button, Chip } from "./ui";
 
 export function Header({ theme, onToggleTheme, onOpenSchema }: {
@@ -16,7 +16,23 @@ export function Header({ theme, onToggleTheme, onOpenSchema }: {
   return (
     <header className="sticky top-0 z-20 border-b border-line bg-surface/95 backdrop-blur">
       <div className="mx-auto flex max-w-[1600px] items-center gap-3 px-4 py-2.5">
-        <span className="grid size-7 place-items-center rounded-md bg-accent-fill text-accent-fill-ink"><Shield size={15} /></span>
+        <svg
+          width="28"
+          height="28"
+          viewBox="0 0 64 64"
+          fill="none"
+          xmlns="http://www.w3.org/2000/svg"
+          className="shrink-0"
+          aria-hidden="true"
+        >
+          <rect width="64" height="64" rx="14" fill="#090D16" />
+          <ellipse cx="30" cy="18" rx="16" ry="6" fill="#10B981" fillOpacity="0.22" stroke="#34D399" strokeWidth="3" />
+          <path d="M14 18V31C14 34.3 21.2 37 30 37C33 37 35.8 36.7 38.2 36.1" stroke="#34D399" strokeWidth="3" strokeLinecap="round" />
+          <path d="M14 31V44C14 47.3 21.2 50 30 50C32.4 50 34.6 49.8 36.6 49.4" stroke="#34D399" strokeWidth="3" strokeLinecap="round" />
+          <path d="M46 18V29" stroke="#34D399" strokeWidth="3" strokeLinecap="round" />
+          <circle cx="46" cy="43" r="10" fill="#090D16" stroke="#2DD4BF" strokeWidth="3" />
+          <path d="M41.5 43L44.6 46.1L50.8 39.9" stroke="#2DD4BF" strokeWidth="3" strokeLinecap="round" strokeLinejoin="round" />
+        </svg>
         <div className="min-w-0 shrink-0">
           <h1 className="text-[15px] font-semibold leading-tight text-ink">VeriSQL</h1>
           <p className="hidden truncate text-[11.5px] text-ink-3 sm:block">Text-to-SQL behind a read-only database role, with every check shown</p>
