@@ -343,10 +343,11 @@ class LLMClient:
         latency_ms = int((time.perf_counter() - started) * 1000)
 
         content = raw["choices"][0]["message"]["content"]
-        if hasattr(output_format, "model_validate_json"):
-            parsed = output_format.model_validate_json(content)
+        data = json.loads(content, strict=False)
+        if hasattr(output_format, "model_validate"):
+            parsed = output_format.model_validate(data)
         else:
-            parsed = json.loads(content)
+            parsed = data
 
         raw_usage = raw.get("usage") or {}
         usage = SimpleNamespace(
