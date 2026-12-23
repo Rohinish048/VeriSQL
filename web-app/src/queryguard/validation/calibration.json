@@ -1,0 +1,40 @@
+{
+  "version": "calibrated-final-2026-10-08",
+  "fitted_on": "evals/results/final-2026-10-08.corrected.jsonl",
+  "fitted_by": "evals/calibrate.py",
+  "model": "sklearn LogisticRegression, L2, C=1.0",
+  "variant": "without_self_confidence",
+  "unobserved_features": [
+    "alignment_missing",
+    "sanity_fail",
+    "sanity_info"
+  ],
+  "n_rows": 183,
+  "n_correct": 79,
+  "intercept": 0.49678151693636324,
+  "weights": {
+    "self_confidence": 0.0,
+    "alignment_centered": 1.8450730960197752,
+    "alignment_missing": -0.3,
+    "discrepancy_count": -1.0927354541689869,
+    "sanity_fail": -2.0,
+    "sanity_warn": -0.658066113517163,
+    "sanity_info": -0.1,
+    "agreement_agree": 2.602420874972907,
+    "agreement_disagree": -2.3261902730727204,
+    "agreement_incomparable": -1.2381073582469388,
+    "guardrail_rewrote": -0.15742961983531045,
+    "rows_empty": -0.2954813205459882,
+    "rows_capped": -0.16009229606780337
+  },
+  "oof_metrics": {
+    "brier": 0.03840362944999669,
+    "ece": 0.07154651062018742,
+    "auroc": 0.9827166504381694,
+    "wrong_below_threshold": 0.9903846153846154,
+    "correct_false_flag_rate": 0.0759493670886076,
+    "n": 183,
+    "n_correct": 79,
+    "n_wrong": 104
+  }
+}

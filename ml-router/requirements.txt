@@ -1,0 +1,23 @@
+# Runtime dependencies of the app: the FastAPI backend (backend/) and the src/ modules it uses.
+# The intent model runs as an int8 ONNX export (onnxruntime + tokenizers), so the app needs neither torch
+# nor transformers: that is what lets it fit in 512 MB. Benchmarks, tests, training and the ONNX export
+# need requirements-eval.txt as well.
+
+# --- Web API ---
+fastapi
+uvicorn[standard]
+python-multipart
+
+# --- Data ---
+pandas
+numpy
+
+# --- Intent classifier (BERT, int8 ONNX) ---
+onnxruntime
+tokenizers
+huggingface-hub   # downloads the model from the Hub
+
+# --- LLM providers ---
+groq
+openai          # Cerebras client (OpenAI-compatible API)
+python-dotenv
