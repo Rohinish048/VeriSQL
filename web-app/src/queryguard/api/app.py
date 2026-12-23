@@ -358,7 +358,7 @@ class _State:
             return "switched_off"
         if not self._injected:  # tests inject clients; a real one needs a key
             load_env()
-            if not (os.getenv("ANTHROPIC_API_KEY") or "").strip():
+            if not (os.getenv("GEMINI_API_KEY") or "").strip():
                 return "model_unavailable"
         if time.monotonic() < self._model_unavailable_until:
             return "model_unavailable"
