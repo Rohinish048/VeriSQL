@@ -2,8 +2,8 @@
 
 **VeriSQL** is a full-stack Text-to-SQL verification platform designed to tell you when *not* to trust an AI-generated database query. An LLM writes SQL against a read-only PostgreSQL role, a static `sqlparse` guardrail enforces single-statement read safety, and three independent checks—result sanity checks, blind back-translation with a separate judge, and an independent second query—feed a calibrated confidence score that flags wrong answers before you act on them.
 
-This monorepo pairs two complementary modules:
-- **`web-app/` (Primary Deployed App):** The production FastAPI + React + Neon PostgreSQL verification pipeline with multi-tier LLM resilience (`Groq openai/gpt-oss-20b` → `Gemini gemini-3.5-flash-lite` → automatic Demo Mode).
+This repository pairs two complementary modules:
+- **`query-engine/` (Primary Deployed App):** The production FastAPI + React + Neon PostgreSQL verification pipeline with multi-tier LLM resilience (`Groq openai/gpt-oss-20b` → `Gemini gemini-3.5-flash-lite` → automatic Demo Mode).
 - **`ml-router/` (Companion Research & RAG Suite):** A multi-domain NL-to-SQL benchmark and FastAPI service featuring an ONNX-quantized BERT intent classifier, term-gated business glossary retrieval, and CSV upload support.
 
 > **Scope Note:** VeriSQL is a verification-focused analytics and developer tool. Even with calibrated confidence scoring, read-only database isolation, and automated cross-checks, generated SQL should be reviewed against the displayed query and back-translation when used for high-stakes reporting.
@@ -12,7 +12,7 @@ This monorepo pairs two complementary modules:
 
 ## Live Preview & Screenshots
 
-- **Interactive Demo (`web-app`):** [https://verisql-ai.vercel.app](https://verisql-ai.vercel.app)
+- **Interactive Demo (`query-engine`):** [https://verisql-ai.vercel.app](https://verisql-ai.vercel.app)
 - **Live LLM Stack:** Groq (`openai/gpt-oss-20b`, primary) · Gemini (`gemini-3.5-flash-lite`, fallback) · Deterministic Demo Mode (safety net)
 - **Core Stack:** Python 3.12 · FastAPI · React · TypeScript (strict) · Vite · Tailwind v4 · Neon PostgreSQL · Upstash Redis · Vercel
 
@@ -40,37 +40,29 @@ Save the 8 walkthrough screenshots inside `./assets/` using the exact filenames 
 
 ---
 
-## Monorepo Layout
+## Repository Layout
+
+VeriSQL is organized as a two-service platform separating the real-time text-to-SQL verification engine from the multi-domain intent routing and glossary RAG suite.
 
 ```text
 VeriSQL/
-├── web-app/                        # Primary VeriSQL Text-to-SQL verification app (Vercel)
-│   ├── src/
-│   │   └── queryguard/
-│   │       ├── api/                # FastAPI SSE streaming endpoints & Demo Mode fallback
-│   │       ├── llm/                # client.py (Groq → Gemini waterfall, strict=False JSON parsing)
-│   │       ├── validation/         # Sanity checks, blind back-translation, judge & second query
-│   │       ├── guardrails.py       # sqlparse token-level read-only guardrail (81 unit tests)
-│   │       ├── executor.py         # Typed read-only Postgres executor (queryguard_ro)
-│   │       ├── generate.py         # Structured SQL / ClarificationNeeded / CannotAnswer generation
-│   │       ├── confidence.py       # Out-of-fold calibrated logistic confidence scorer
-│   │       └── pipeline.py         # End-to-end SSE stage orchestrator
-│   ├── web/                        # Vite + React + TypeScript (strict) + Tailwind v4 UI
-│   │   └── src/                    # Header, Pipeline timeline, Verification panel, CodeMirror 6 editor
-│   ├── evals/                      # Golden set, mutation generator (104 variants), calibration scripts
-│   └── scripts/                    # verify_db.py (proves read-only write denial) & schema introspection
+├── query-engine/               # Text-to-SQL verification app (Vercel)
+│   ├── src/                    # QueryGuard pipeline, guardrails & validation
+│   ├── web/                    # Vite, React, TypeScript & Tailwind v4 UI
+│   ├── evals/                  # Golden sets, mutation tests & calibration
+│   └── scripts/                # Read-only DB verification & schema utilities
 │
-├── ml-router/                      # Companion multi-domain NL-to-SQL & glossary RAG suite
-│   ├── backend/                    # FastAPI service: dataset uploads, glossary gating, fallback chain
-│   ├── frontend/                   # Vite + React + TypeScript + Tailwind + Recharts UI
-│   ├── src/                        # ONNX BERT intent classifier, sql_builder, rag_sql, doc_retrieval
-│   ├── docs/glossary/              # Business glossaries (healthcare.md, retail.md, saas.md)
-│   ├── config/                     # Frozen glossary-gating configuration (stage3c_config.json)
-│   ├── eval/                       # Intent, zero-shot vs RAG, and Stage 3/3C SaaS benchmarks
-│   ├── data/                       # Healthcare, retail sales, SaaS subscriptions & intent datasets
-│   └── tests/                      # pytest suites for SQL safety, metrics, retries & API security
+├── ml-router/                  # Multi-domain NL-to-SQL & glossary RAG suite
+│   ├── backend/                # FastAPI service, glossary gating & fallbacks
+│   ├── frontend/               # Vite, React, TypeScript & Recharts UI
+│   ├── src/                    # ONNX BERT intent classifier & SQL builders
+│   ├── docs/                   # Domain business glossaries
+│   ├── config/                 # Glossary-gating configuration
+│   ├── eval/                   # Intent & RAG benchmark evaluations
+│   ├── data/                   # Multi-domain datasets & intent samples
+│   └── tests/                  # pytest safety, metrics & security suite
 │
-├── assets/                         # README screenshots (stage1 through stage4)
+├── assets/                     # README screenshots (stage1 through stage4)
 ├── .gitignore
 └── README.md
 ```
@@ -135,7 +127,7 @@ flowchart TD
 
 ## Multi-Tier LLM Resilience (Zero-Error Demos)
 
-To keep the deployed demo responsive under free-tier provider limits and capacity spikes, `web-app/src/queryguard/llm/client.py` and `api/app.py` implement an automatic three-tier waterfall:
+To keep the deployed demo responsive under free-tier provider limits and capacity spikes, `query-engine/src/queryguard/llm/client.py` and `api/app.py` implement an automatic three-tier waterfall:
 
 | Tier | Provider & Model | Role | Behavior on Failure |
 | :--- | :--- | :--- | :--- |
@@ -173,7 +165,7 @@ In addition, `client.py` parses LLM JSON responses with `json.loads(content, str
 
 ---
 
-## Evaluation Results (`web-app`)
+## Evaluation Results (`query-engine`)
 
 Recorded on the frozen evaluation prompt version **`p-02ea2fb3b358`** across **50 golden questions** and **104 known-wrong mutation queries + 40 golden queries** through the validators (full details in `docs/EVAL_RESULTS.md`):
 
@@ -191,7 +183,7 @@ Recorded on the frozen evaluation prompt version **`p-02ea2fb3b358`** across **5
 
 ## Companion Module: `ml-router/`
 
-Alongside `web-app/`, the `ml-router/` directory houses a standalone multi-domain NL-to-SQL and glossary RAG system supporting CSV uploads across healthcare, retail, and SaaS schemas:
+Alongside `query-engine/`, the `ml-router/` directory houses a standalone multi-domain NL-to-SQL and glossary RAG system supporting CSV uploads across healthcare, retail, and SaaS schemas:
 
 - **ONNX-Quantized BERT Intent Classifier:** Fine-tuned `bert-base-uncased` classifier (`filter`, `count`, `aggregate`, `compare`, `trend`) exported to int8 ONNX (`105 MB`, `1.4 s` load, `13 ms` median latency), reaching **84.0%** accuracy on a 150-question hard test set vs **69.3%** for TF-IDF + LogReg and **24.0%** for keyword fallback.
 - **Term-Gated Business Glossary RAG:** On a held-out 60-question SaaS benchmark (Stage 3C), gating definitions by term/alias match lifted `gpt-oss-120b` from **0.0% → 95.0%** on definition-dependent questions (`96.7%` overall) while keeping plain zero-shot questions at **100.0%**.
@@ -203,8 +195,8 @@ Alongside `web-app/`, the `ml-router/` directory houses a standalone multi-domai
 
 | Layer | Technologies |
 | :--- | :--- |
-| **Backend (`web-app`)** | Python 3.12, `uv`, FastAPI, SQLAlchemy, `psycopg 3`, `sqlparse`, `pandas`, `scikit-learn` |
-| **Frontend (`web-app`)** | Vite, React, TypeScript (strict), Tailwind CSS v4, TanStack Query, CodeMirror 6 |
+| **Backend (`query-engine`)** | Python 3.12, `uv`, FastAPI, SQLAlchemy, `psycopg 3`, `sqlparse`, `pandas`, `scikit-learn` |
+| **Frontend (`query-engine`)** | Vite, React, TypeScript (strict), Tailwind CSS v4, TanStack Query, CodeMirror 6 |
 | **Data & Deployment** | Neon PostgreSQL, SQLite (API state), Upstash Redis, Docker, Vercel (Services), GitHub Actions |
 | **LLM Providers** | Groq (`openai/gpt-oss-20b`), Gemini (`gemini-3.5-flash-lite`), Anthropic SDK (original eval baseline) |
 | **Testing & QA** | `pytest`, Vitest, Playwright, OpenAPI type generation (`make gen-api` drift check in CI) |
@@ -214,14 +206,14 @@ Alongside `web-app/`, the `ml-router/` directory houses a standalone multi-domai
 
 ## Quickstart
 
-### 1. Run `web-app` in Demo Mode ($0, no API key)
+### 1. Run `query-engine` in Demo Mode ($0, no API key)
 ```bash
-cd web-app
+cd query-engine
 docker compose up    # http://localhost:8080 · simulated model, real guardrail & read-only Postgres checks
 ```
 
-### 2. Run `web-app` with Live Models (Groq Primary + Gemini Fallback)
-Copy `.env.example` to `.env` inside `web-app/` and set:
+### 2. Run `query-engine` with Live Models (Groq Primary + Gemini Fallback)
+Copy `.env.example` to `.env` inside `query-engine/` and set:
 
 ```env
 GROQ_API_KEY=gsk_...
@@ -239,14 +231,14 @@ FAKE=0 docker compose up
 
 ### 3. Local Development & Full Checks
 ```bash
-cd web-app
+cd query-engine
 cp .env.example .env && docker compose up -d db && uv sync
 make dev FAKE=1    # API :8000 + Vite :5173 (demo mode); omit FAKE=1 for live models
 make check         # eslint, tsc, pytest, vitest, Playwright e2e, production build
 ```
 
-### 4. Deploying `web-app` to Vercel
-1. Set your Vercel **Root Directory** to `web-app` and push to `main`.
+### 4. Deploying `query-engine` to Vercel
+1. Set your Vercel **Root Directory** to `query-engine` and push to `main`.
 2. Add these Environment Variables under **Settings → Environment Variables** (enable **Production and Preview**):
    - `GROQ_API_KEY` — Groq API key (Tier 1 primary)
    - `GROQ_MODEL` — `openai/gpt-oss-20b`
@@ -265,7 +257,7 @@ make check         # eslint, tsc, pytest, vitest, Playwright e2e, production bui
 - **Measured on the set it was fixed on:** The first eval caught a blind spot in `refund_04` (*"gross revenue before refunds"*), which summed unpaid orders while passing checks that didn't know the business rule. Adding a metric glossary (schema comments, prompt, and judge for revenue terms) plus a `revenue_status` sanity check fixed it, but a held-out set is needed to measure true generalization.
 - **No organic errors in calibration:** All 104 wrong calibration rows are mechanical mutations. Real model errors tend to be plausible, consistent, and silent—probabilities may be overconfident on unseen traffic.
 - **Mixed provenance:** For the 144 mutation and golden rows, the second query was reused from earlier runs; 129 predated the metric glossary.
-- **Comparison relaxations & narrow scope:** Two golden comparisons (`join_06`, `agg_05`) were loosened after reviewing outputs, and `date_05` now asks for clarification rather than answering. The `web-app` eval uses one synthetic e-commerce schema (40 golden SQLs, 50 questions), so confidence intervals are wide.
+- **Comparison relaxations & narrow scope:** Two golden comparisons (`join_06`, `agg_05`) were loosened after reviewing outputs, and `date_05` now asks for clarification rather than answering. The `query-engine` eval uses one synthetic e-commerce schema (40 golden SQLs, 50 questions), so confidence intervals are wide.
 - **Free-tier provider limits:** Groq and Gemini free tiers enforce daily/minute caps and occasional `503` spikes. Multi-tier fallback plus Demo Mode protects live demos from crashing, though latency can rise when failing over between providers.
 
 ---
